@@ -1,0 +1,17 @@
+# Node
+app/node_modules/
+app/npm-debug.log*
+
+# Runtime data
+app/data/
+*.db
+
+# Local deployment artifacts
+app.zip
+applogs.zip
+applogs/
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
