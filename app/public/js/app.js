@@ -1,14 +1,23 @@
 'use strict';
 
+const DEFAULT_WORKOUT_EXERCISES = [
+  'Military Press',
+  'Lateral Raises',
+  'Dumbbell Bench Press',
+  'Chest Flys',
+  'Pull Ups',
+  'Lat Pull Downs',
+  'Cable Rows',
+  'Tricep Extensions',
+  'Bicep Curls',
+  'Leg Press'
+];
+
 // ── State ─────────────────────────────────────────────────────────────────────
 const state = {
   exercises: [],
-  currentWorkout: {
-    date: today(),
-    notes: '',
-    exercises: []  // { exerciseId, exerciseName, category, muscleGroup, lastSession, sets: [{reps, weight}] }
-  },
-  weightUnit: localStorage.getItem('ft_unit') || 'kg',
+  foods: [],
+  currentWorkout: createCurrentWorkout(),
   expandedWorkout: null,
   deleteTargetId: null,
   exerciseFilter: 'All',
@@ -43,6 +52,15 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function createCurrentWorkout(loadDefaults = true) {
+  return {
+    date: today(),
+    notes: '',
+    exercises: [],
+    defaultsLoaded: !loadDefaults
+  };
+}
+
 function formatDate(dateStr) {
   if (!dateStr) return '';
   const d = new Date(dateStr + 'T00:00:00');
@@ -55,15 +73,13 @@ function formatDateShort(dateStr) {
   return { day: d.getDate(), month: d.toLocaleString('en-GB', { month: 'short' }).toUpperCase() };
 }
 
-function formatWeight(w, unit) {
+function formatWeight(w) {
   if (w == null) return '—';
-  if (unit === 'lbs') return `${(w * 2.20462).toFixed(1)} lbs`;
-  return `${w} kg`;
+  return `${(w * 2.20462).toFixed(1)} lbs`;
 }
 
-function convertWeight(w, toUnit) {
-  if (w == null) return '';
-  return toUnit === 'lbs' ? +(w * 2.20462).toFixed(1) : w;
+function formatTotalWeight(weight) {
+  return `${Math.round(Number(weight) || 0).toLocaleString()} lbs lifted`;
 }
 
 function categoryClass(cat) {
@@ -99,6 +115,7 @@ async function navigate(view) {
       case 'workout':   await renderLogWorkout(); break;
       case 'history':   await renderHistory(); break;
       case 'exercises': await renderExercises(); break;
+      case 'health':    await renderHealth(); break;
       default:          await renderDashboard(); break;
     }
   } catch (err) {
@@ -112,14 +129,126 @@ function handleHashChange() {
   navigate(view);
 }
 
+// ── Health & nutrition ───────────────────────────────────────────────────────
+async function renderHealth(selectedDate = today()) {
+  if (state.foods.length === 0) state.foods = await api.get('/foods');
+  const day = await api.get(`/nutrition/day?date=${encodeURIComponent(selectedDate)}`);
+  const main = document.getElementById('main-content');
+  const mealTypes = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
+  const foodGroups = Object.groupBy
+    ? Object.groupBy(state.foods, food => food.category)
+    : state.foods.reduce((groups, food) => {
+        (groups[food.category] ||= []).push(food);
+        return groups;
+      }, {});
+  const foodOptions = Object.entries(foodGroups).map(([category, foods]) => `
+    <optgroup label="${escHtml(category)}">
+      ${foods.map(food => `<option value="${food.id}">${escHtml(food.name)} — ${escHtml(food.serving_description)}</option>`).join('')}
+    </optgroup>`).join('');
+  const total = nutrient => Math.round(Number(day.totals[nutrient]) || 0).toLocaleString();
+  const proteinRemaining = Math.max(0, day.recommendation.proteinMinGrams - Math.round(day.totals.protein));
+  const fiberRemaining = Math.max(0, day.recommendation.fiberMinGrams - Math.round(day.totals.fiber));
+  const mealLog = mealTypes.map(mealType => {
+    const entries = day.entries.filter(entry => entry.meal_type === mealType);
+    if (entries.length === 0) return '';
+    return `<section class="meal-group">
+      <h3>${mealType}</h3>
+      <div class="meal-entries">${entries.map(entry => `
+        <div class="meal-entry">
+          <div class="meal-entry-main">
+            <strong>${escHtml(entry.food_name)}</strong>
+            <span>${Number(entry.servings).toFixed(1).replace('.0', '')} × ${escHtml(entry.serving_description)}</span>
+          </div>
+          <div class="meal-entry-macros">
+            <strong>${Math.round(entry.calories)} cal</strong>
+            <span>P ${Math.round(entry.protein)}g · C ${Math.round(entry.carbs)}g · F ${Math.round(entry.fat)}g</span>
+          </div>
+          <button class="btn btn-ghost btn-icon delete-meal-entry" data-id="${entry.id}" title="Remove ${escHtml(entry.food_name)}" aria-label="Remove ${escHtml(entry.food_name)}">×</button>
+        </div>`).join('')}</div>
+    </section>`;
+  }).join('') || `<div class="empty-state nutrition-empty"><h3>No meals logged</h3><p>Add your first food for ${formatDate(selectedDate)}.</p></div>`;
+
+  main.innerHTML = `<div class="fade-in health-view">
+    <div class="page-header health-header">
+      <div><div class="page-title">Health & Nutrition</div><div class="page-subtitle">Daily meals, calories, and macros</div></div>
+      <div class="health-date"><label class="form-label" for="nutritionDate">Log date</label><input type="date" id="nutritionDate" value="${selectedDate}" max="${today()}"></div>
+    </div>
+
+    <div class="nutrition-totals" aria-label="Daily nutrition totals">
+      <div class="nutrition-total calories"><strong>${total('calories')}</strong><span>Calories</span></div>
+      <div class="nutrition-total"><strong>${total('protein')}g</strong><span>Protein</span></div>
+      <div class="nutrition-total"><strong>${total('carbs')}g</strong><span>Carbs</span></div>
+      <div class="nutrition-total"><strong>${total('fat')}g</strong><span>Fat</span></div>
+      <div class="nutrition-total"><strong>${total('fiber')}g</strong><span>Fiber</span></div>
+    </div>
+
+    <section class="nutrition-guidance">
+      <div><span class="guidance-label">Your goal</span><strong>215 lbs · lose about 2 lbs/week</strong></div>
+      <p>Aim for <strong>${day.recommendation.proteinMinGrams}–${day.recommendation.proteinMaxGrams}g protein</strong> and at least <strong>${day.recommendation.fiberMinGrams}g fiber</strong> daily. Build meals around lean protein, vegetables, high-fiber carbs, fruit, and measured portions of healthy fats.</p>
+      <p><strong>For this day:</strong> ${proteinRemaining > 0 ? `${proteinRemaining}g protein remaining — consider chicken breast, Greek yogurt, tuna, eggs, or whey.` : 'Protein minimum reached.'} ${fiberRemaining > 0 ? `${fiberRemaining}g fiber remaining — consider beans, broccoli, oatmeal, berries, or an apple.` : 'Fiber minimum reached.'}</p>
+      <p class="guidance-caution">Losing 2 lbs/week generally requires about a ${day.recommendation.dailyDeficitCalories.toLocaleString()} calorie daily deficit and can be aggressive. Your exact calorie target requires age, height, sex, activity, and medical context; establish it with a clinician or registered dietitian.</p>
+    </section>
+
+    <section class="meal-add-section">
+      <h2>Log food</h2>
+      <form id="mealEntryForm" class="meal-entry-form">
+        <div class="form-group"><label class="form-label" for="mealType">Meal</label><select id="mealType">${mealTypes.map(type => `<option>${type}</option>`).join('')}</select></div>
+        <div class="form-group food-select-group"><label class="form-label" for="foodId">Food & serving</label><select id="foodId">${foodOptions}</select></div>
+        <div class="form-group servings-group"><label class="form-label" for="servings">Servings</label><input type="number" id="servings" value="1" min="0.1" max="20" step="0.1" inputmode="decimal" required></div>
+        <button class="btn btn-success" type="submit">Add to log</button>
+      </form>
+    </section>
+
+    <div class="section-title">Meal log</div>
+    <div id="mealLog">${mealLog}</div>
+  </div>`;
+
+  document.getElementById('nutritionDate').addEventListener('change', event => renderHealth(event.target.value));
+  document.getElementById('mealEntryForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const submitButton = event.currentTarget.querySelector('button[type="submit"]');
+    submitButton.disabled = true;
+    try {
+      await api.post('/meal-entries', {
+        date: selectedDate,
+        mealType: document.getElementById('mealType').value,
+        foodId: Number(document.getElementById('foodId').value),
+        servings: Number(document.getElementById('servings').value)
+      });
+      showToast('Food added', 'success');
+      await renderHealth(selectedDate);
+    } catch (err) {
+      showToast(err.message || 'Failed to add food', 'error');
+      submitButton.disabled = false;
+    }
+  });
+  document.getElementById('mealLog').addEventListener('click', async event => {
+    const button = event.target.closest('.delete-meal-entry');
+    if (!button) return;
+    button.disabled = true;
+    try {
+      await api.del(`/meal-entries/${button.dataset.id}`);
+      showToast('Food removed', 'success');
+      await renderHealth(selectedDate);
+    } catch (err) {
+      showToast(err.message || 'Failed to remove food', 'error');
+      button.disabled = false;
+    }
+  });
+}
+
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 async function renderDashboard() {
-  const [stats, { workouts }] = await Promise.all([
+  const [stats, { workouts }, nutrition] = await Promise.all([
     api.get('/dashboard/stats'),
-    api.get('/workouts?limit=5')
+    api.get('/workouts?limit=5'),
+    api.get(`/nutrition/day?date=${today()}`)
   ]);
 
   const main = document.getElementById('main-content');
+  const nutritionTotal = nutrient => Math.round(Number(nutrition.totals[nutrient]) || 0).toLocaleString();
+  const proteinRemaining = Math.max(0, nutrition.recommendation.proteinMinGrams - Math.round(nutrition.totals.protein));
+  const fiberRemaining = Math.max(0, nutrition.recommendation.fiberMinGrams - Math.round(nutrition.totals.fiber));
 
   const recentHtml = workouts.length === 0
     ? `<div class="empty-state">
@@ -137,7 +266,7 @@ async function renderDashboard() {
             </div>
             <div class="workout-meta">
               <div class="workout-title">${w.exercise_count} exercise${w.exercise_count !== 1 ? 's' : ''}</div>
-              <div class="workout-subtitle">${w.total_sets} set${w.total_sets !== 1 ? 's' : ''} &bull; ${formatDate(w.date)}</div>
+              <div class="workout-subtitle">${w.total_sets} set${w.total_sets !== 1 ? 's' : ''} &bull; ${formatTotalWeight(w.total_weight_lbs)} &bull; ${formatDate(w.date)}</div>
             </div>
             <button class="btn btn-ghost btn-sm view-workout-btn" data-id="${w.id}">View</button>
           </div>
@@ -169,7 +298,30 @@ async function renderDashboard() {
           <div class="stat-value">${stats.totalSets}</div>
           <div class="stat-label">Total Sets</div>
         </div>
+        <div class="stat-card">
+          <div class="stat-value stat-value-weight">${formatTotalWeight(stats.weekWeightLbs).replace(' lifted', '')}</div>
+          <div class="stat-label">Weight This Week</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value stat-value-weight">${formatTotalWeight(stats.totalWeightLbs).replace(' lifted', '')}</div>
+          <div class="stat-label">Weight All Time</div>
+        </div>
       </div>
+
+      <section class="dashboard-health" aria-labelledby="dashboardHealthTitle">
+        <div class="dashboard-section-header">
+          <div><h2 id="dashboardHealthTitle">Today's Nutrition</h2><p>${nutrition.entries.length} food item${nutrition.entries.length !== 1 ? 's' : ''} logged</p></div>
+          <a href="#health" class="btn btn-secondary btn-sm">Open Health Log</a>
+        </div>
+        <div class="dashboard-macros">
+          <div><strong>${nutritionTotal('calories')}</strong><span>Calories</span></div>
+          <div><strong>${nutritionTotal('protein')}g</strong><span>Protein</span></div>
+          <div><strong>${nutritionTotal('carbs')}g</strong><span>Carbs</span></div>
+          <div><strong>${nutritionTotal('fat')}g</strong><span>Fat</span></div>
+          <div><strong>${nutritionTotal('fiber')}g</strong><span>Fiber</span></div>
+        </div>
+        <p class="dashboard-health-guidance">${proteinRemaining > 0 ? `${proteinRemaining}g protein remaining` : 'Protein goal met'} · ${fiberRemaining > 0 ? `${fiberRemaining}g fiber remaining` : 'Fiber goal met'}</p>
+      </section>
 
       <div class="section-title">Recent Workouts</div>
       <div class="workout-list" id="recentList">${recentHtml}</div>
@@ -207,7 +359,7 @@ async function renderHistory() {
             </div>
             <div class="workout-meta">
               <div class="workout-title">${w.exercise_count} exercise${w.exercise_count !== 1 ? 's' : ''}</div>
-              <div class="workout-subtitle">${w.total_sets} set${w.total_sets !== 1 ? 's' : ''} &bull; ${formatDate(w.date)}</div>
+              <div class="workout-subtitle">${w.total_sets} set${w.total_sets !== 1 ? 's' : ''} &bull; ${formatTotalWeight(w.total_weight_lbs)} &bull; ${formatDate(w.date)}</div>
             </div>
             <div class="workout-actions">
               <button class="btn btn-ghost btn-sm view-workout-btn" data-id="${w.id}">View</button>
@@ -275,12 +427,16 @@ function renderWorkoutDetail(workout) {
     return '<p style="color:var(--text-muted)">No exercise data</p>';
   }
 
+  const totalWeightLbs = workout.exercises.reduce((workoutTotal, exercise) =>
+    workoutTotal + exercise.sets.reduce((exerciseTotal, set) =>
+      exerciseTotal + ((Number(set.weight) || 0) * (Number(set.reps) || 0) * 2.20462), 0), 0);
+
   const exHtml = workout.exercises.map(ex => {
     const setsHtml = ex.sets.map(s => `
       <tr>
         <td>Set ${s.setNumber}</td>
+        <td>${formatWeight(s.weight)}</td>
         <td>${s.reps != null ? s.reps + ' reps' : '—'}</td>
-        <td>${formatWeight(s.weight, state.weightUnit)}</td>
       </tr>`).join('');
 
     return `
@@ -290,14 +446,14 @@ function renderWorkoutDetail(workout) {
           <span class="category-pill ${categoryClass(ex.category)}" style="margin-left:.5rem">${escHtml(ex.category)}</span>
         </div>
         <table class="set-table">
-          <thead><tr><th>Set</th><th>Reps</th><th>Weight</th></tr></thead>
+          <thead><tr><th>Set</th><th>Weight</th><th>Reps</th></tr></thead>
           <tbody>${setsHtml}</tbody>
         </table>
       </div>`;
   }).join('<hr class="divider">');
 
   const notes = workout.notes ? `<p style="font-size:.85rem;color:var(--text-secondary);margin-top:.75rem">📝 ${escHtml(workout.notes)}</p>` : '';
-  return exHtml + notes;
+  return `<div class="workout-total">Total lifted: <strong>${formatTotalWeight(totalWeightLbs).replace(' lifted', '')}</strong></div>` + exHtml + notes;
 }
 
 // ── Log Workout ───────────────────────────────────────────────────────────────
@@ -305,6 +461,7 @@ async function renderLogWorkout() {
   if (state.exercises.length === 0) {
     state.exercises = await api.get('/exercises');
   }
+  await prepopulateDefaultExercises();
 
   const main = document.getElementById('main-content');
 
@@ -363,10 +520,35 @@ async function renderLogWorkout() {
   document.getElementById('saveWorkoutBtn').addEventListener('click', saveWorkout);
   document.getElementById('clearWorkoutBtn').addEventListener('click', () => {
     if (state.currentWorkout.exercises.length === 0 || confirm('Clear all exercises from this workout?')) {
-      state.currentWorkout = { date: today(), notes: '', exercises: [] };
+      state.currentWorkout = createCurrentWorkout(false);
       renderLogWorkout();
     }
   });
+}
+
+async function prepopulateDefaultExercises() {
+  if (state.currentWorkout.defaultsLoaded) return;
+  state.currentWorkout.defaultsLoaded = true;
+
+  const exercisesByName = new Map(state.exercises.map(exercise => [exercise.name, exercise]));
+  const defaults = await Promise.all(DEFAULT_WORKOUT_EXERCISES.map(async name => {
+    const exercise = exercisesByName.get(name);
+    if (!exercise) return null;
+
+    let lastSession = null;
+    try { lastSession = await api.get(`/exercises/${exercise.id}/last-session`); } catch {}
+
+    return {
+      exerciseId: exercise.id,
+      exerciseName: exercise.name,
+      category: exercise.category,
+      muscleGroup: exercise.muscle_group,
+      lastSession,
+      sets: [{ reps: '', weight: '' }]
+    };
+  }));
+
+  state.currentWorkout.exercises = defaults.filter(Boolean);
 }
 
 function renderAllExerciseCards() {
@@ -389,12 +571,20 @@ function buildExerciseCardHtml(ex, idx) {
   const lastHtml = buildLastSessionHtml(ex.lastSession);
 
   const setsHtml = ex.sets.map((s, si) => buildSetRowHtml(idx, si, s)).join('');
+  const selectedIds = new Set(state.currentWorkout.exercises.map(item => item.exerciseId));
+  const exerciseOptions = state.exercises.map(exercise => {
+    const selected = exercise.id === ex.exerciseId ? ' selected' : '';
+    const disabled = selectedIds.has(exercise.id) && exercise.id !== ex.exerciseId ? ' disabled' : '';
+    return `<option value="${exercise.id}"${selected}${disabled}>${escHtml(exercise.name)} (${escHtml(exercise.category)})</option>`;
+  }).join('');
 
   return `
     <div class="exercise-card" id="exercise-card-${idx}">
       <div class="exercise-card-header">
-        <div>
-          <div class="exercise-card-name">${escHtml(ex.exerciseName)}</div>
+        <div class="exercise-card-heading">
+          <select class="exercise-select" data-idx="${idx}" aria-label="Change ${escHtml(ex.exerciseName)} exercise">
+            ${exerciseOptions}
+          </select>
           <span class="category-pill ${categoryClass(ex.category)}" style="margin-top:.3rem;display:inline-flex">${escHtml(ex.category)}</span>
         </div>
         <button class="btn btn-ghost btn-icon remove-exercise-btn" data-idx="${idx}" title="Remove exercise">
@@ -404,7 +594,7 @@ function buildExerciseCardHtml(ex, idx) {
       <div class="exercise-card-body">
         ${lastHtml}
         <div class="set-headers">
-          <div></div><div>Reps</div><div>Weight (${state.weightUnit})</div><div></div>
+          <div></div><div>Weight (lbs)</div><div>Reps</div><div></div>
         </div>
         <div class="sets-container" id="sets-${idx}">${setsHtml}</div>
         <div class="add-set-row">
@@ -419,16 +609,16 @@ function buildSetRowHtml(exIdx, setIdx, set) {
     <div class="set-row" id="set-row-${exIdx}-${setIdx}">
       <div class="set-num">${setIdx + 1}</div>
       <div class="set-input-group">
+        <input type="number" class="weight-input" data-ex="${exIdx}" data-set="${setIdx}"
+               value="${set.weight ?? ''}" placeholder="0" min="0" max="9999" step="0.5"
+               inputmode="decimal" />
+        <span class="set-input-suffix">lbs</span>
+      </div>
+      <div class="set-input-group">
         <input type="number" class="reps-input" data-ex="${exIdx}" data-set="${setIdx}"
                value="${set.reps ?? ''}" placeholder="0" min="0" max="999" step="1"
                inputmode="numeric" />
         <span class="set-input-suffix">reps</span>
-      </div>
-      <div class="set-input-group">
-        <input type="number" class="weight-input" data-ex="${exIdx}" data-set="${setIdx}"
-               value="${set.weight ?? ''}" placeholder="0" min="0" max="9999" step="0.5"
-               inputmode="decimal" />
-        <span class="set-input-suffix">${state.weightUnit}</span>
       </div>
       <button class="remove-set-btn" data-ex="${exIdx}" data-set="${setIdx}" title="Remove set">×</button>
     </div>`;
@@ -444,7 +634,7 @@ function buildLastSessionHtml(lastSession) {
 
   const setsHtml = lastSession.sets.map(s => {
     const reps   = s.reps != null ? `<strong>${s.reps}</strong> reps` : '';
-    const weight = s.weight != null ? ` @ <strong>${formatWeight(s.weight, state.weightUnit)}</strong>` : '';
+    const weight = s.weight != null ? ` @ <strong>${formatWeight(s.weight)}</strong>` : '';
     return `<span class="last-session-set">Set ${s.set_number}: ${reps}${weight}</span>`;
   }).join('');
 
@@ -457,6 +647,30 @@ function buildLastSessionHtml(lastSession) {
 function bindExerciseCardEvents(ex, idx) {
   const card = document.getElementById(`exercise-card-${idx}`);
   if (!card) return;
+
+  card.querySelector('.exercise-select').addEventListener('change', async event => {
+    const exerciseId = parseInt(event.target.value, 10);
+    const replacement = state.exercises.find(exercise => exercise.id === exerciseId);
+    if (!replacement || replacement.id === ex.exerciseId) return;
+    if (state.currentWorkout.exercises.some((exercise, exerciseIndex) => exerciseIndex !== idx && exercise.exerciseId === exerciseId)) {
+      showToast('Exercise already added', 'error');
+      event.target.value = ex.exerciseId;
+      return;
+    }
+
+    event.target.disabled = true;
+    let lastSession = null;
+    try { lastSession = await api.get(`/exercises/${exerciseId}/last-session`); } catch {}
+
+    Object.assign(ex, {
+      exerciseId: replacement.id,
+      exerciseName: replacement.name,
+      category: replacement.category,
+      muscleGroup: replacement.muscle_group,
+      lastSession
+    });
+    renderAllExerciseCards();
+  });
 
   // Remove exercise
   card.querySelector('.remove-exercise-btn').addEventListener('click', () => {
@@ -609,7 +823,7 @@ async function saveWorkout() {
     }
   }
 
-  // Convert weights to kg for storage if user is in lbs
+  // Store weights in kg to preserve compatibility with existing workout data.
   const payload = {
     date: state.currentWorkout.date,
     notes: state.currentWorkout.notes,
@@ -617,8 +831,8 @@ async function saveWorkout() {
       exerciseId: ex.exerciseId,
       sets: ex.sets.map(s => ({
         reps: s.reps !== '' ? s.reps : null,
-        weight: s.weight !== '' ? (state.weightUnit === 'lbs' ? +(s.weight / 2.20462).toFixed(2) : s.weight) : null,
-        unit: 'kg' // always store in kg
+        weight: s.weight !== '' ? +(s.weight / 2.20462).toFixed(2) : null,
+        unit: 'kg'
       }))
     }))
   };
@@ -630,7 +844,7 @@ async function saveWorkout() {
   try {
     await api.post('/workouts', payload);
     showToast('Workout saved! 🎉', 'success');
-    state.currentWorkout = { date: today(), notes: '', exercises: [] };
+    state.currentWorkout = createCurrentWorkout();
     window.location.hash = '#history';
   } catch (err) {
     showToast(err.message || 'Failed to save', 'error');
@@ -761,24 +975,8 @@ async function doDelete() {
   }
 }
 
-// ── Weight unit toggle ────────────────────────────────────────────────────────
-function toggleUnit() {
-  state.weightUnit = state.weightUnit === 'kg' ? 'lbs' : 'kg';
-  localStorage.setItem('ft_unit', state.weightUnit);
-  document.getElementById('unitToggle').textContent = state.weightUnit;
-  document.getElementById('bottomUnitLabel').textContent = state.weightUnit;
-  // Refresh current view
-  handleHashChange();
-}
-
 // ── Global event listeners ────────────────────────────────────────────────────
 function setupGlobalEvents() {
-  // Nav unit toggle
-  document.getElementById('unitToggle').addEventListener('click', toggleUnit);
-  document.getElementById('unitToggle').textContent = state.weightUnit;
-  document.getElementById('bottomUnitToggle').addEventListener('click', toggleUnit);
-  document.getElementById('bottomUnitLabel').textContent = state.weightUnit;
-
   // Exercise picker modal
   document.getElementById('closeExercisePicker').addEventListener('click', closePicker);
   document.getElementById('exercisePickerModal').addEventListener('click', e => {

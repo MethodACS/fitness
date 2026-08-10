@@ -20,6 +20,103 @@ function sanitizeText(v, max = 200) {
   return typeof v === 'string' ? v.trim().slice(0, max) : '';
 }
 
+// ── Nutrition ────────────────────────────────────────────────────────────────
+router.get('/foods', (req, res) => {
+  try {
+    const foods = getDb().prepare('SELECT * FROM foods ORDER BY category, name').all();
+    res.json(foods);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch foods' });
+  }
+});
+
+router.get('/nutrition/day', (req, res) => {
+  try {
+    const date = req.query.date;
+    if (!isValidDate(date)) return res.status(400).json({ error: 'Invalid date (YYYY-MM-DD required)' });
+
+    const db = getDb();
+    const entries = db.prepare(`
+      SELECT me.id, me.date, me.meal_type, me.servings, me.created_at,
+             f.id AS food_id, f.name AS food_name, f.serving_description,
+             f.calories * me.servings AS calories,
+             f.protein * me.servings AS protein,
+             f.carbs * me.servings AS carbs,
+             f.fat * me.servings AS fat,
+             f.fiber * me.servings AS fiber
+      FROM meal_entries me
+      INNER JOIN foods f ON f.id = me.food_id
+      WHERE me.date = ?
+      ORDER BY CASE me.meal_type
+        WHEN 'Breakfast' THEN 1 WHEN 'Lunch' THEN 2 WHEN 'Dinner' THEN 3 ELSE 4 END,
+        me.created_at, me.id
+    `).all(date);
+
+    const totals = entries.reduce((sum, entry) => {
+      for (const nutrient of ['calories', 'protein', 'carbs', 'fat', 'fiber']) {
+        sum[nutrient] += Number(entry[nutrient]) || 0;
+      }
+      return sum;
+    }, { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 });
+
+    res.json({
+      date,
+      entries,
+      totals,
+      recommendation: {
+        currentWeightLbs: 215,
+        weeklyLossGoalLbs: 2,
+        dailyDeficitCalories: 1000,
+        proteinMinGrams: 172,
+        proteinMaxGrams: 215,
+        fiberMinGrams: 30
+      }
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch meal log' });
+  }
+});
+
+router.post('/meal-entries', (req, res) => {
+  try {
+    const { date, mealType, foodId } = req.body;
+    const servings = toFloat(req.body.servings, 0.1, 20);
+    const allowedMealTypes = new Set(['Breakfast', 'Lunch', 'Dinner', 'Snack']);
+    if (!isValidDate(date)) return res.status(400).json({ error: 'Invalid date (YYYY-MM-DD required)' });
+    if (!allowedMealTypes.has(mealType)) return res.status(400).json({ error: 'Invalid meal type' });
+    if (!toInt(foodId)) return res.status(400).json({ error: 'Invalid food' });
+    if (servings === null) return res.status(400).json({ error: 'Servings must be between 0.1 and 20' });
+
+    const db = getDb();
+    if (!db.prepare('SELECT id FROM foods WHERE id = ?').get(foodId)) {
+      return res.status(404).json({ error: 'Food not found' });
+    }
+
+    const result = db.prepare(
+      'INSERT INTO meal_entries (date, meal_type, food_id, servings) VALUES (?, ?, ?, ?)'
+    ).run(date, mealType, foodId, servings);
+    res.status(201).json({ id: result.lastInsertRowid });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to log food' });
+  }
+});
+
+router.delete('/meal-entries/:id', (req, res) => {
+  try {
+    const entryId = toInt(req.params.id);
+    if (!entryId) return res.status(400).json({ error: 'Invalid meal entry ID' });
+    const result = getDb().prepare('DELETE FROM meal_entries WHERE id = ?').run(entryId);
+    if (result.changes === 0) return res.status(404).json({ error: 'Meal entry not found' });
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to delete meal entry' });
+  }
+});
+
 // ── Exercises ─────────────────────────────────────────────────────────────────
 router.get('/exercises', (req, res) => {
   try {
@@ -102,7 +199,8 @@ router.get('/workouts', (req, res) => {
     const workouts = db.prepare(`
       SELECT w.id, w.date, w.notes, w.created_at,
              COUNT(DISTINCT ws.exercise_id) AS exercise_count,
-             COUNT(ws.id) AS total_sets
+              COUNT(ws.id) AS total_sets,
+              COALESCE(SUM(ws.weight * ws.reps * 2.20462), 0) AS total_weight_lbs
       FROM workouts w
       LEFT JOIN workout_sets ws ON w.id = ws.workout_id
       GROUP BY w.id
@@ -249,8 +347,17 @@ router.get('/dashboard/stats', (req, res) => {
     const thisMonth = db.prepare('SELECT COUNT(*) AS c FROM workouts WHERE date >= ?').get(monthStartStr).c;
     const total     = db.prepare('SELECT COUNT(*) AS c FROM workouts').get().c;
     const totalSets = db.prepare('SELECT COUNT(*) AS c FROM workout_sets').get().c;
+    const weekWeightLbs = db.prepare(`
+      SELECT COALESCE(SUM(ws.weight * ws.reps * 2.20462), 0) AS total
+      FROM workout_sets ws
+      INNER JOIN workouts w ON w.id = ws.workout_id
+      WHERE w.date >= ?
+    `).get(weekStartStr).total;
+    const totalWeightLbs = db.prepare(
+      'SELECT COALESCE(SUM(weight * reps * 2.20462), 0) AS total FROM workout_sets'
+    ).get().total;
 
-    res.json({ thisWeek, thisMonth, total, totalSets });
+    res.json({ thisWeek, thisMonth, total, totalSets, weekWeightLbs, totalWeightLbs });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch stats' });

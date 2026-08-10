@@ -137,6 +137,43 @@ input:focus, textarea:focus, select:focus {
 .nav-link:hover { background: var(--bg-hover); color: var(--text-primary); }
 .nav-link.active { background: var(--bg-tertiary); color: var(--accent); }
 
+/* ── Health & nutrition ───────────────────────────────────────────────────── */
+.health-header { align-items: flex-end; }
+.health-date { width: 170px; }
+.nutrition-totals {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-block: 1px solid var(--border);
+  margin-bottom: 1.5rem;
+}
+.nutrition-total { padding: 1rem .75rem; text-align: center; }
+.nutrition-total + .nutrition-total { border-left: 1px solid var(--border); }
+.nutrition-total strong { display: block; font-size: 1.25rem; line-height: 1.2; }
+.nutrition-total span { color: var(--text-secondary); font-size: .75rem; text-transform: uppercase; }
+.nutrition-total.calories strong { color: var(--success); }
+.nutrition-guidance {
+  border-left: 3px solid var(--success);
+  background: rgba(63,185,80,.07);
+  padding: 1rem 1.15rem;
+  margin-bottom: 1.5rem;
+}
+.nutrition-guidance > div { display: flex; gap: .65rem; align-items: baseline; margin-bottom: .45rem; }
+.guidance-label { color: var(--success); font-size: .75rem; font-weight: 700; text-transform: uppercase; }
+.nutrition-guidance p { color: var(--text-secondary); font-size: .9rem; }
+.nutrition-guidance .guidance-caution { color: var(--text-muted); font-size: .8rem; margin-top: .5rem; }
+.meal-add-section { margin-bottom: 1.5rem; }
+.meal-add-section h2 { font-size: 1rem; margin-bottom: .75rem; }
+.meal-entry-form { display: grid; grid-template-columns: 140px minmax(220px, 1fr) 110px auto; gap: .75rem; align-items: end; }
+.meal-entry-form .btn { min-height: 42px; }
+.meal-group { margin-bottom: 1.25rem; }
+.meal-group h3 { font-size: .85rem; color: var(--text-secondary); text-transform: uppercase; margin-bottom: .4rem; }
+.meal-entries { border-top: 1px solid var(--border); }
+.meal-entry { display: grid; grid-template-columns: 1fr auto 44px; align-items: center; gap: 1rem; padding: .75rem 0; border-bottom: 1px solid var(--border); }
+.meal-entry-main, .meal-entry-macros { display: flex; flex-direction: column; }
+.meal-entry-main span, .meal-entry-macros span { color: var(--text-secondary); font-size: .8rem; }
+.meal-entry-macros { text-align: right; }
+.nutrition-empty { padding-block: 2rem; }
+
 /* ── Bottom tab bar (mobile) ─────────────────────────────────────────────────── */
 .bottom-nav {
   display: none;
@@ -277,7 +314,23 @@ input:focus, textarea:focus, select:focus {
   line-height: 1;
   margin-bottom: .35rem;
 }
+.stat-value-weight { font-size: 1.5rem; }
 .stat-label { font-size: .8rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .06em; }
+
+.dashboard-health {
+  border-block: 1px solid var(--border);
+  padding: 1rem 0;
+  margin-bottom: 1.5rem;
+}
+.dashboard-section-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .9rem; }
+.dashboard-section-header h2 { font-size: 1rem; }
+.dashboard-section-header p { color: var(--text-secondary); font-size: .8rem; }
+.dashboard-macros { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.dashboard-macros > div { text-align: center; padding: .35rem .6rem; }
+.dashboard-macros > div + div { border-left: 1px solid var(--border); }
+.dashboard-macros strong { display: block; font-size: 1.15rem; color: var(--success); }
+.dashboard-macros span { color: var(--text-secondary); font-size: .7rem; text-transform: uppercase; }
+.dashboard-health-guidance { color: var(--text-secondary); font-size: .8rem; margin-top: .7rem; text-align: center; }
 
 /* ── Page header ─────────────────────────────────────────────────────────────── */
 .page-header {
@@ -342,6 +395,12 @@ input:focus, textarea:focus, select:focus {
   display: none;
 }
 .workout-detail.open { display: block; animation: fadeIn .2s ease; }
+.workout-total {
+  color: var(--text-secondary);
+  font-size: .9rem;
+  margin-bottom: 1rem;
+}
+.workout-total strong { color: var(--text-primary); }
 .workout-detail-exercise { margin-bottom: .75rem; }
 .workout-detail-exercise:last-child { margin-bottom: 0; }
 .workout-detail-exercise-name { font-weight: 600; font-size: .9rem; margin-bottom: .35rem; }
@@ -375,9 +434,15 @@ input:focus, textarea:focus, select:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: .75rem;
   padding: .9rem 1.1rem;
   background: var(--bg-tertiary);
   border-bottom: 1px solid var(--border);
+}
+.exercise-card-heading { flex: 1; min-width: 0; }
+.exercise-select {
+  max-width: 420px;
+  font-weight: 700;
 }
 .exercise-card-name {
   font-weight: 700;
@@ -746,7 +811,9 @@ input:focus, textarea:focus, select:focus {
 @media (max-width: 767px) {
   :root { --nav-height: 52px; }
 
-  /* Hide desktop nav links; show only brand + unit toggle */
+  input, textarea, select { min-height: 44px; }
+
+  /* Hide desktop nav links. */
   .navbar-links { display: none; }
   .navbar { padding: 0 1rem; justify-content: space-between; }
 
@@ -761,7 +828,7 @@ input:focus, textarea:focus, select:focus {
   }
 
   /* Save bar - adjust for mobile padding & clear bottom nav */
-  .save-bar {
+  .main-content .save-bar {
     margin-left: -1rem;
     margin-right: -1rem;
     padding-left: 1rem;
@@ -772,6 +839,26 @@ input:focus, textarea:focus, select:focus {
 
   /* Stats: 2-column grid */
   .stats-grid { grid-template-columns: repeat(2, 1fr); }
+
+  .dashboard-section-header { align-items: flex-start; }
+  .dashboard-macros { grid-template-columns: repeat(3, 1fr); }
+  .dashboard-macros > div + div { border-left: 0; }
+  .dashboard-macros > div:nth-child(2), .dashboard-macros > div:nth-child(3), .dashboard-macros > div:nth-child(5) { border-left: 1px solid var(--border); }
+  .dashboard-macros > div:nth-child(n+4) { border-top: 1px solid var(--border); padding-top: .6rem; margin-top: .25rem; }
+
+  .health-header { align-items: stretch; }
+  .health-date { width: 100%; }
+  .nutrition-totals { grid-template-columns: repeat(3, 1fr); }
+  .nutrition-total + .nutrition-total { border-left: 0; }
+  .nutrition-total:nth-child(2), .nutrition-total:nth-child(3), .nutrition-total:nth-child(5) { border-left: 1px solid var(--border); }
+  .nutrition-total:nth-child(n+4) { border-top: 1px solid var(--border); }
+  .meal-entry-form { grid-template-columns: 1fr 1fr; }
+  .food-select-group { grid-column: 1 / -1; grid-row: 1; }
+  .meal-entry-form .btn { align-self: end; min-height: 44px; }
+  .nutrition-guidance > div { align-items: flex-start; flex-direction: column; gap: .15rem; }
+  .meal-entry { grid-template-columns: minmax(0, 1fr) 44px; gap: .5rem; }
+  .meal-entry-macros { grid-column: 1; text-align: left; }
+  .meal-entry .delete-meal-entry { grid-column: 2; grid-row: 1 / span 2; }
 
   /* Set rows: slightly tighter */
   .set-row { grid-template-columns: 28px 1fr 1fr 44px; gap: .4rem; }
@@ -791,7 +878,11 @@ input:focus, textarea:focus, select:focus {
   .workout-item { padding: .85rem 1rem; }
 
   /* Modal: full-screen sheet on very small screens */
-  .modal { max-height: 92vh; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .modal {
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+  .modal-close { width: 44px; height: 44px; }
 
   /* Toast: above bottom nav */
   .toast { bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + .75rem); }

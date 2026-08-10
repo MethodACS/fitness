@@ -1,64 +1,83 @@
-@description('Azure region for all resources')
-param location string = 'southeastasia'
+targetScope = 'resourceGroup'
 
-@description('Base name used for resource naming')
-param appBaseName string = 'fittrack'
+@minLength(1)
+@maxLength(64)
+param environmentName string
 
-var uniqueSuffix = uniqueString(resourceGroup().id)
-var planName = '${appBaseName}-plan-${uniqueSuffix}'
-var webAppName = '${appBaseName}-${uniqueSuffix}'
+@minLength(1)
+param location string
 
-// ── App Service Plan (Linux B1) ───────────────────────────────────────────────
-resource appServicePlan 'Microsoft.Web/serverfarms@2023-01-01' = {
-  name: planName
-  location: location
-  kind: 'linux'
-  sku: {
-    name: 'B1'
-    tier: 'Basic'
-    capacity: 1
+param sessionId string
+param deployedBy string
+param createdAt string
+param deployerObjectId string
+
+@secure()
+param basicAuthPassword string
+
+var tags = {
+  'app-onboard-skill': 'true'
+  'app-onboard-session-id': sessionId
+  'created-at': createdAt
+  environment: environmentName
+  'deployed-by': deployedBy
+}
+
+var appServicePlanName = 'asp-fitness-tracker-dev-a345'
+var appServiceName = 'app-fitness-tracker-dev-a345'
+var linuxFxVersion = 'NODE|20-lts'
+var appSettings = [
+  {
+    name: 'NODE_ENV'
+    value: 'production'
   }
-  properties: {
-    reserved: true   // Required for Linux
+  {
+    name: 'DB_PATH'
+    value: '/home/data/fitness.db'
+  }
+  {
+    name: 'SCM_DO_BUILD_DURING_DEPLOYMENT'
+    value: 'true'
+  }
+  {
+    name: 'ENABLE_ORYX_BUILD'
+    value: 'true'
+  }
+  {
+    name: 'ORYX_DISABLE_COMPRESSION'
+    value: 'true'
+  }
+  {
+    name: 'WEBSITES_CONTAINER_START_TIME_LIMIT'
+    value: '1800'
+  }
+  {
+    name: 'WEBSITE_NODE_DEFAULT_VERSION'
+    value: '~20'
+  }
+  {
+    name: 'BASIC_AUTH_USERNAME'
+    value: 'fit'
+  }
+  {
+    name: 'BASIC_AUTH_PASSWORD'
+    value: basicAuthPassword
+  }
+]
+
+module appServiceModule './modules/app-service.bicep' = {
+  name: 'app-service'
+  params: {
+    location: location
+    tags: tags
+    appServicePlanName: appServicePlanName
+    appServiceName: appServiceName
+    linuxFxVersion: linuxFxVersion
+    appSettings: appSettings
   }
 }
 
-// ── Web App ───────────────────────────────────────────────────────────────────
-resource webApp 'Microsoft.Web/sites@2023-01-01' = {
-  name: webAppName
-  location: location
-  properties: {
-    serverFarmId: appServicePlan.id
-    httpsOnly: true
-    siteConfig: {
-      linuxFxVersion: 'NODE|20-lts'
-      appCommandLine: 'node server.js'
-      alwaysOn: true
-      ftpsState: 'Disabled'
-      minTlsVersion: '1.2'
-      http20Enabled: true
-      appSettings: [
-        {
-          name: 'NODE_ENV'
-          value: 'production'
-        }
-        {
-          name: 'DB_PATH'
-          value: '/home/data/fitness.db'
-        }
-        {
-          name: 'SCM_DO_BUILD_DURING_DEPLOYMENT'
-          value: 'true'
-        }
-        {
-          name: 'WEBSITE_NODE_DEFAULT_VERSION'
-          value: '~20'
-        }
-      ]
-    }
-  }
-}
-
-// ── Outputs ───────────────────────────────────────────────────────────────────
-output webAppName string = webApp.name
-output webAppUrl  string = 'https://${webApp.properties.defaultHostName}'
+output appServicePlanId string = appServiceModule.outputs.appServicePlanId
+output appServiceName string = appServiceModule.outputs.appServiceName
+output appServiceUrl string = appServiceModule.outputs.appServiceUrl
+output deployerObjectId string = deployerObjectId
